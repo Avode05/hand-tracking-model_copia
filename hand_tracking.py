@@ -4,6 +4,7 @@ from itertools import permutations
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -74,9 +75,85 @@ def create_landmarker(model):
 
 
 def camera_help(index):
+    if isinstance(index, str):
+        return (f"Cannot read the phone stream {index}.\n"
+                "Check that the phone app is streaming, that phone and computer are on the "
+                "same Wi-Fi network, and that the address works in a browser on this computer.")
     return (f"Cannot read camera {index}. Close other camera apps and try --camera 1.\n"
             "On macOS: System Settings > Privacy & Security > Camera; enable the app "
             "launching Python (Terminal, your IDE, or Codex), then restart that app.")
+
+
+STREAM_SCHEMES = ("http://", "https://", "rtsp://")
+
+
+def parse_source(value):
+    """'0', '1'... select a local camera; an http/https/rtsp address selects a phone stream."""
+    value = str(value).strip()
+    if value.isdigit():
+        return int(value)
+    if value.lower().startswith(STREAM_SCHEMES):
+        return value
+    raise AppError(f"Invalid --camera value: {value!r}. Use a camera number such as 0 or 1, "
+                   "or a stream address such as http://192.168.1.20:8080/video")
+
+
+def open_stream(url, timeout_ms=5000):
+    return cv2.VideoCapture(url, cv2.CAP_FFMPEG,
+                            [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, timeout_ms,
+                             cv2.CAP_PROP_READ_TIMEOUT_MSEC, timeout_ms])
+
+
+class NetworkCamera:
+    """Reads a phone or IP camera stream in a background thread and keeps only the newest
+    frame, so Wi-Fi buffering never makes the hands lag behind. Reconnects after short
+    dropouts. Exposes the small part of cv2.VideoCapture that run() uses."""
+
+    def __init__(self, url, timeout=5.0, opener=open_stream, retry_delay=0.5):
+        self.url, self.timeout, self.retry_delay = url, timeout, retry_delay
+        self._open = opener
+        self._capture = opener(url)
+        self._opened = self._capture.isOpened()
+        self._ready = threading.Condition()
+        self._frame, self._count, self._delivered = None, 0, 0
+        self._running = True
+        self._thread = threading.Thread(target=self._receive, daemon=True)
+        self._thread.start()
+
+    def isOpened(self):
+        return self._opened
+
+    def _receive(self):
+        capture = self._capture
+        try:
+            while self._running:
+                ok, frame = capture.read()
+                if ok and frame is not None:
+                    with self._ready:
+                        self._frame, self._count = frame, self._count + 1
+                        self._ready.notify_all()
+                    continue
+                capture.release()
+                if not self._running:
+                    return
+                time.sleep(self.retry_delay)
+                capture = self._open(self.url)
+        finally:
+            capture.release()
+
+    def read(self):
+        with self._ready:
+            if not self._ready.wait_for(lambda: self._count > self._delivered, self.timeout):
+                return False, None
+            self._delivered = self._count
+            return True, self._frame
+
+    def set(self, prop, value):
+        return False  # The phone app decides resolution and frame rate.
+
+    def release(self):
+        self._running = False
+        self._thread.join(timeout=2)
 
 
 @dataclass
@@ -166,12 +243,17 @@ def draw_hand(frame, points, handedness, gesture=None):
 
 def run(argv=None):
     parser = argparse.ArgumentParser(description="Hand tracking and gesture recognition")
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", default="0",
+                        help="camera number (0, 1, ...) or phone stream address, "
+                             "e.g. http://192.168.1.20:8080/video")
+    parser.add_argument("--source-mirrored", action="store_true",
+                        help="the phone app already mirrors its image (front camera preview)")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL)
     parser.add_argument("--self-test", action="store_true", help="test the model without a camera")
     args = parser.parse_args(argv)
     camera = None
     try:
+        source = parse_source(args.camera)
         import mediapipe as mp
 
         with create_landmarker(ensure_model(args.model)) as landmarker:
@@ -184,10 +266,13 @@ def run(argv=None):
                 print("PASS: model loaded and processed a blank frame.")
                 return 0
 
-            backend = cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY
-            camera = cv2.VideoCapture(args.camera, backend)
+            if isinstance(source, str):
+                camera = NetworkCamera(source)
+            else:
+                backend = cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY
+                camera = cv2.VideoCapture(source, backend)
             if not camera.isOpened():
-                raise AppError(camera_help(args.camera))
+                raise AppError(camera_help(source))
             camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
             camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
             camera.set(cv2.CAP_PROP_FPS, 30)
@@ -202,7 +287,10 @@ def run(argv=None):
             while True:
                 ok, original = camera.read()
                 if not ok or original is None:
-                    raise AppError(camera_help(args.camera))
+                    raise AppError(camera_help(source))
+                if args.source_mirrored:
+                    # The model needs the unmirrored view, or Left and Right swap.
+                    original = cv2.flip(original, 1)
                 captured = time.perf_counter()
                 height, width = original.shape[:2]
                 ratio = min(1.0, 640 / width)
