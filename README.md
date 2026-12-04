@@ -41,7 +41,7 @@ python prova_dal_vivo.py --camera http://192.168.1.20:8080/video
 python prova_dal_vivo.py --camera 0
 ```
 
-Part 1 (delay): point the phone at the laptop screen; the window flashes black and white and the script times how long the phone takes to see each flash. Part 2 (gestures): point the phone at yourself and hold each requested gesture when the window says TIENI. Results are printed and saved in `exports/` as JSON and CSV. Run it once with the phone and once with `--camera 0` to compare. Use `--solo ritardo` or `--solo gesti` to run one part only.
+Part 1 (delay): point the phone at the laptop screen; the window flashes black and white and the script times how long the phone takes to see each flash. Part 2 (gestures): point the phone at yourself and hold each requested gesture when the window says TIENI. At the end the results are saved in one text file on the Desktop, named `Risultati prova mano <date time>.txt`, which opens automatically on Windows: copy its content and paste it where you need it. A technical copy (JSON and CSV) also goes in `exports/`. Run it once with the phone and once with `--camera 0` to compare. Use `--solo ritardo` or `--solo gesti` to run one part only.
 
 ## Files
 

@@ -84,5 +84,35 @@ class SummaryTests(unittest.TestCase):
         self.assertTrue(Camera.released)
 
 
+class DesktopFileTests(unittest.TestCase):
+    def test_desktop_is_found_also_inside_onedrive(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as casa:
+            (Path(casa) / "Desktop").mkdir()
+            self.assertEqual(prova.cartella_desktop(casa), Path(casa) / "Desktop")
+            (Path(casa) / "OneDrive" / "Desktop").mkdir(parents=True)
+            self.assertEqual(prova.cartella_desktop(casa), Path(casa) / "OneDrive" / "Desktop")
+        with tempfile.TemporaryDirectory() as vuota:
+            self.assertEqual(prova.cartella_desktop(vuota), app.ROOT)
+
+    def test_results_file_has_summary_on_top_and_full_data_below(self):
+        import json, tempfile
+        from pathlib import Path
+        dati = prova.riassunto([100.0], [{"atteso": "Open palm", "riconosciuto": "Open palm"}],
+                               tempi_modello=[20], fps=20)
+        testo = prova.testo_risultati(dati, "http://192.168.1.17:8080/video")
+        self.assertIn("Risultati TELEFONO", testo)
+        self.assertIn("Accuratezza gesti: 1/1 = 100%", testo)
+        self.assertIn("Risultati WEBCAM", prova.testo_risultati(dati, "0"))
+        with tempfile.TemporaryDirectory() as cartella:
+            percorso = prova.salva_sul_desktop(testo, dati, Path(cartella))
+            contenuto = percorso.read_text(encoding="utf-8")
+        self.assertTrue(percorso.name.startswith("Risultati prova mano "))
+        self.assertTrue(contenuto.startswith(testo))
+        completo = json.loads(contenuto.split("--- Dati completi (per l'analisi) ---\n")[1])
+        self.assertEqual(completo["accuratezza"], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

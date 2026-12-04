@@ -227,27 +227,62 @@ def riassunto(ritardi, risultati, tempi_modello=(), fps=0.0):
     return dati
 
 
-def stampa(dati, sorgente):
-    print(f"\n=== Risultati per {sorgente} ===")
+def testo_risultati(dati, sorgente):
+    """Il riepilogo in parole semplici: lo stesso testo va nel terminale e nel file sul Desktop."""
+    tipo = "TELEFONO" if str(sorgente).lower().startswith(app.STREAM_SCHEMES) else "WEBCAM"
+    righe = [f"=== Risultati {tipo} ({sorgente}) - {datetime.now():%d/%m/%Y %H:%M} ==="]
     r = dati.get("ritardo_ms")
     if r:
-        print(f"Ritardo immagine: mediana {r['mediana']} ms (min {r['minimo']}, max {r['massimo']}, "
-              f"{r['prove']} prove; fallite {dati['prove_ritardo_fallite']})")
+        righe.append(f"Ritardo immagine: mediana {r['mediana']} ms (min {r['minimo']}, max {r['massimo']}, "
+                     f"{r['prove']} prove; fallite {dati['prove_ritardo_fallite']})")
     if "accuratezza" in dati:
-        print(f"Accuratezza gesti: {dati['corretti']}/{dati['totale']} = {dati['accuratezza']:.0%}"
-              f"   ({dati['fps']} fotogrammi al secondo)")
+        righe.append(f"Accuratezza gesti: {dati['corretti']}/{dati['totale']} = {dati['accuratezza']:.0%}"
+                     f"   ({dati['fps']} fotogrammi al secondo)")
         for nome, quota in dati["per_gesto"].items():
-            print(f"  {nome:20s} {quota:.0%}")
+            righe.append(f"  {nome:20s} {quota:.0%}")
         nomi = [n for n in GESTI.values() if n in dati["per_gesto"]]
-        print("Matrice di confusione (righe = gesto chiesto, colonne = gesto riconosciuto):")
-        print(" " * 22 + "".join(f"{n[:12]:>13s}" for n in GESTI.values()))
+        righe.append("Matrice di confusione (righe = gesto chiesto, colonne = gesto riconosciuto):")
+        righe.append(" " * 22 + "".join(f"{n[:12]:>13s}" for n in GESTI.values()))
         for a in nomi:
-            print(f"  {a:20s}" + "".join(f"{dati['matrice_confusione'][a][b]:>13d}"
-                                         for b in GESTI.values()))
+            righe.append(f"  {a:20s}" + "".join(f"{dati['matrice_confusione'][a][b]:>13d}"
+                                                for b in GESTI.values()))
     if "modello_ms_mediana" in dati:
-        print(f"Tempo del modello per fotogramma: {dati['modello_ms_mediana']} ms")
+        righe.append(f"Tempo del modello per fotogramma: {dati['modello_ms_mediana']} ms")
     if "ritardo_totale_stimato_ms" in dati:
-        print(f"Dal gesto all'etichetta (stima): {dati['ritardo_totale_stimato_ms']} ms")
+        righe.append(f"Dal gesto all'etichetta (stima): {dati['ritardo_totale_stimato_ms']} ms")
+    return "\n".join(righe) + "\n"
+
+
+def cartella_desktop(casa=None):
+    """Il Desktop dell'utente, anche se sincronizzato con OneDrive; altrimenti la cartella del progetto."""
+    casa = Path(casa) if casa else Path.home()
+    for candidata in (casa / "OneDrive" / "Desktop", casa / "OneDrive" / "Scrivania",
+                      casa / "Desktop", casa / "Scrivania"):
+        if candidata.is_dir():
+            return candidata
+    return app.ROOT
+
+
+def salva_sul_desktop(testo, dati, cartella=None):
+    """Un solo file di testo da aprire, copiare e incollare: riepilogo in alto, dati completi sotto."""
+    cartella = cartella or cartella_desktop()
+    percorso = cartella / datetime.now().strftime("Risultati prova mano %Y-%m-%d %H-%M-%S.txt")
+    dettagli = json.dumps(dati, indent=2, ensure_ascii=False)
+    percorso.write_text(testo + "\n--- Dati completi (per l'analisi) ---\n" + dettagli + "\n",
+                        encoding="utf-8")
+    return percorso
+
+
+def apri(percorso):
+    """Apre il file con il programma predefinito (Blocco note su Windows), se possibile."""
+    try:
+        if sys.platform == "win32":
+            import os
+            os.startfile(percorso)
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def salva(dati, risultati, sorgente, cartella=app.ROOT / "exports"):
@@ -310,8 +345,15 @@ def main(argv=None, mostra=mostra_con_opencv, al_cambio=None):
                                              al_cambio=al_cambio)
         dati = riassunto(ritardi, risultati,
                          riconoscitore.tempi_modello if riconoscitore else (), fps)
-        stampa(dati, args.camera)
-        print(f"Salvato in {salva(dati, risultati, args.camera)}")
+        testo = testo_risultati(dati, args.camera)
+        print("\n" + testo)
+        salva(dati, risultati, args.camera)          # copia tecnica in exports/
+        file_testo = salva_sul_desktop(testo, dati)
+        print("=" * 70)
+        print(f"FATTO. I risultati sono in questo file:\n  {file_testo}")
+        print("Aprilo, seleziona tutto (Ctrl+A), copia (Ctrl+C) e incollalo nella chat.")
+        print("=" * 70)
+        apri(file_testo)
         return 0
     except Interrotta:
         print("Prova interrotta: nessun risultato salvato.")
