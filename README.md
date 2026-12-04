@@ -32,11 +32,23 @@ IP Webcam usually shows `http://<phone-ip>:8080/video`; DroidCam `http://<phone-
 
 Stream addresses are read in a background thread that keeps only the newest frame, so network buffering does not add delay, and short Wi-Fi dropouts reconnect automatically. If no frame arrives for 5 seconds, the app stops with an explanation.
 
+## Live test: delay and gesture accuracy
+
+`prova_dal_vivo.py` measures, with a real camera, how late the picture arrives and how often each gesture is recognized:
+
+```bash
+python prova_dal_vivo.py --camera http://192.168.1.20:8080/video
+python prova_dal_vivo.py --camera 0
+```
+
+Part 1 (delay): point the phone at the laptop screen; the window flashes black and white and the script times how long the phone takes to see each flash. Part 2 (gestures): point the phone at yourself and hold each requested gesture when the window says TIENI. Results are printed and saved in `exports/` as JSON and CSV. Run it once with the phone and once with `--camera 0` to compare. Use `--solo ritardo` or `--solo gesti` to run one part only.
+
 ## Files
 
 - `hand_tracking.py`: model loading, camera loop, tracking, and drawing.
 - `gestures.py`: gesture rules and label stabilization.
 - `models/hand_landmarker.task`: pretrained model, downloaded automatically if missing.
+- `prova_dal_vivo.py`: live test of delay and gesture accuracy.
 - `requirements.txt`: dependencies.
 - `Start.command`: macOS launcher.
 - `tests/`: camera-free regression checks, including phone-stream checks in `tests/test_phone_camera.py`.
