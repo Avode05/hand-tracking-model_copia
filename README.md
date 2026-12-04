@@ -17,6 +17,21 @@ Or double-click `Start.command` on macOS after installing the dependencies.
 
 Press Q or Escape to quit. Use `--camera 1` to select another camera. Allow camera access for your terminal app if prompted.
 
+## Use a phone camera over Wi-Fi
+
+A phone camera is usually much better than a laptop webcam. Bluetooth is too slow for live video, so the phone sends its picture over Wi-Fi.
+
+- **iPhone + Mac (no extra app):** Continuity Camera turns the iPhone into a normal camera. Requires iOS 16+, iPhone XR or later, macOS Ventura 13+, same Apple Account. Mount the iPhone, then try `python hand_tracking.py --camera 1` (or 2) until the phone picture appears.
+- **Any phone (Android or iPhone) + any computer:** install a camera-streaming app such as IP Webcam (Android) or DroidCam, start the stream, and pass the address the app shows:
+
+```bash
+python hand_tracking.py --camera http://192.168.1.20:8080/video
+```
+
+IP Webcam usually shows `http://<phone-ip>:8080/video`; DroidCam `http://<phone-ip>:4747/video`. Phone and computer must be on the same Wi-Fi network; open the address in a browser first to check it. If the app streams an already mirrored front-camera image, add `--source-mirrored` so Left and Right are not swapped.
+
+Stream addresses are read in a background thread that keeps only the newest frame, so network buffering does not add delay, and short Wi-Fi dropouts reconnect automatically. If no frame arrives for 5 seconds, the app stops with an explanation.
+
 ## Files
 
 - `hand_tracking.py`: model loading, camera loop, tracking, and drawing.
@@ -24,7 +39,7 @@ Press Q or Escape to quit. Use `--camera 1` to select another camera. Allow came
 - `models/hand_landmarker.task`: pretrained model, downloaded automatically if missing.
 - `requirements.txt`: dependencies.
 - `Start.command`: macOS launcher.
-- `tests/`: camera-free regression checks.
+- `tests/`: camera-free regression checks, including phone-stream checks in `tests/test_phone_camera.py`.
 
 ## Check
 
